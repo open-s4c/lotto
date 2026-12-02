@@ -3,6 +3,7 @@ pub mod cas;
 pub mod event;
 pub mod order_enforcer;
 pub mod stacktrace;
+pub mod validate;
 
 pub mod flags {
     pub use super::address::FLAG_HANDLER_ADDRESS_ENABLED;

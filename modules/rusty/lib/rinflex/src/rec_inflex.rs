@@ -18,6 +18,7 @@ use crate::handlers;
 use crate::inflex::always;
 use crate::inflex::LogLevel;
 use crate::progress::ProgressBar;
+use crate::validation::ValidationReport;
 use crate::{inflex, trace, Constraint, ConstraintSet, Event, PrimitiveConstraint};
 
 /// A state machine representing the process of Recursive Inflex.
@@ -114,6 +115,62 @@ impl RecInflex {
             bar.tick_valid();
             Ok(outcome.is_fail())
         })
+    }
+
+    /// Final validation: run the current OCs `rounds` times from
+    /// scratch and record, for every memory access that is an OC
+    /// source or target instance, the values it saw. Values are
+    /// annotations only (not event identity).
+    pub fn validate(&self) -> Result<ValidationReport, Error> {
+        handlers::validate::cli_enable(&self.constraints);
+        let result = self.validate_inner();
+        handlers::validate::cli_disable();
+        handlers::order_enforcer::cli_set_constraints(self.constraints.clone());
+        result
+    }
+
+    fn validate_inner(&self) -> Result<ValidationReport, Error> {
+        // The config record attached here carries `enabled = true`.
+        let with_oc = self.attach_constraints_to_trace(&self.trace_fail, 0, &self.constraints)?;
+        let _replay = EnvScope::new("LOTTO_REPLAY", &with_oc);
+        let _record = EnvScope::new("LOTTO_RECORD", &self.trace_temp);
+        let _logger = self.set_logger();
+        let mut flags = self.flags.clone();
+        flags.set_by_opt(&FLAG_REPLAY_GOAL, Value::U64(0));
+        let mut bar = ProgressBar::new(self.report_progress, "VALIDATE", self.rounds);
+        let mut report = ValidationReport::new(&self.constraints);
+        let raw_values = self.flags.get_uval(&FLAG_VERBOSE) > 0;
+        let max_invalid = self.rounds.saturating_mul(10).max(1);
+        while report.runs < self.rounds {
+            if report.discarded >= max_invalid && report.runs == 0 {
+                warn!("validation: no valid execution after {} attempts", report.discarded);
+                break;
+            }
+            flags.set_by_opt(&flag_seed(), Value::U64(prng::next()));
+            let _ = handlers::validate::cli_take_hits();
+            let _ = handlers::validate::cli_take_last();
+            let mut exec = Exec::new(&with_oc, &self.trace_temp, &flags, &self.log_file);
+            match exec.run()? {
+                Some(outcome) => {
+                    bar.tick_valid();
+                    report.runs += 1;
+                    let last = handlers::validate::cli_take_last();
+                    if outcome.is_fail() {
+                        report.fails += 1;
+                        // The EXIT record names the task that ended the run.
+                        let failing = Trace::load_file(&self.trace_temp).last().map(|r| r.id);
+                        let loc = failing.and_then(|id| last.get(&TaskId(id)));
+                        report.add_failure(loc);
+                    }
+                    report.merge_run(handlers::validate::cli_take_hits(), raw_values);
+                }
+                None => {
+                    bar.tick_invalid();
+                    report.discarded += 1;
+                }
+            }
+        }
+        Ok(report)
     }
 
     /// Prune useless ordering constraints before reporting.

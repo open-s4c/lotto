@@ -115,6 +115,12 @@ fn main1(_args: &mut Args, flags: &mut Flags) -> Result<(), rinflex::error::Erro
     }
 
     eprintln!("");
+    eprintln!("Validating the final constraint set ({} rounds)", rinflex.rounds);
+    let report = rinflex.validate()?;
+    eprintln!("");
+    report.print(&rinflex.constraints, verbose > 0);
+
+    eprintln!("");
     eprintln!("#total OCs = {}", num_ocs);
     eprintln!("#virtual OCs = {}", num_virt_ocs);
     STATS.report();

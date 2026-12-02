@@ -10,6 +10,7 @@ pub fn register() {
     handlers::cas::register();
     handlers::event::register();
     handlers::order_enforcer::register();
+    handlers::validate::register();
 }
 
 pub fn register_flags() {

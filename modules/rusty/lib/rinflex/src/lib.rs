@@ -15,6 +15,7 @@ pub mod rec_inflex;
 pub mod report;
 pub mod stats;
 pub mod trace;
+pub mod validation;
 pub mod vaddr;
 
 use lotto::base::{CapturePoint, Clock, EventType, StableAddress, StableAddressMethod, TaskId};

@@ -50,7 +50,13 @@ impl<'a, F> Exec<'a, F> {
     }
 
     /// Execute and set internal states.
+    ///
+    /// Skipped if the user interrupted the current phase; see
+    /// [`crate::interrupt`].
     pub fn exec(&mut self) {
+        if crate::interrupt::requested() {
+            return;
+        }
         let mut rec = Trace::load_file(self.input);
         let first = rec.next(raw::record::RECORD_START).expect("first record");
         let args = first.args();
@@ -82,6 +88,12 @@ where
     ///
     /// Returns None if the execution should be discarded.
     pub fn postexec(&mut self) -> Result<Option<Outcome>, Error> {
+        // An execution that was skipped, or that was running when the
+        // user pressed Ctrl-C (the SUT got the SIGINT too), is void.
+        if crate::interrupt::requested() {
+            let _ = std::fs::remove_file(self.log_file);
+            return Err(Error::Interrupted);
+        }
         let exitcode = self
             .exitcode
             .expect("exec() should be called before postexec()");

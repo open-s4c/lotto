@@ -8,6 +8,7 @@ pub mod exec;
 pub mod handlers;
 pub mod idmap;
 pub mod inflex;
+pub mod interrupt;
 pub mod memory_access;
 pub mod num;
 pub mod progress;

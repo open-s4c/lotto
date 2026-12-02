@@ -121,15 +121,23 @@ impl RecInflex {
     /// scratch and record, for every memory access that is an OC
     /// source or target instance, the values it saw. Values are
     /// annotations only (not event identity).
-    pub fn validate(&self) -> Result<ValidationReport, Error> {
+    ///
+    /// With `failing_only` (the analysis was interrupted, so the OCs
+    /// may not force the failure), passing runs are ignored and the
+    /// phase collects `rounds` failing runs instead.
+    ///
+    /// A Ctrl-C during validation stops it and returns what was
+    /// collected so far.
+    pub fn validate(&self, failing_only: bool) -> Result<ValidationReport, Error> {
         handlers::validate::cli_enable(&self.constraints);
-        let result = self.validate_inner();
+        crate::interrupt::arm();
+        let result = self.validate_inner(failing_only);
         handlers::validate::cli_disable();
         handlers::order_enforcer::cli_set_constraints(self.constraints.clone());
         result
     }
 
-    fn validate_inner(&self) -> Result<ValidationReport, Error> {
+    fn validate_inner(&self, failing_only: bool) -> Result<ValidationReport, Error> {
         // The config record attached here carries `enabled = true`.
         let with_oc = self.attach_constraints_to_trace(&self.trace_fail, 0, &self.constraints)?;
         let _replay = EnvScope::new("LOTTO_REPLAY", &with_oc);
@@ -139,18 +147,35 @@ impl RecInflex {
         flags.set_by_opt(&FLAG_REPLAY_GOAL, Value::U64(0));
         let mut bar = ProgressBar::new(self.report_progress, "VALIDATE", self.rounds);
         let mut report = ValidationReport::new(&self.constraints);
+        report.failing_only = failing_only;
         let raw_values = self.flags.get_uval(&FLAG_VERBOSE) > 0;
-        let max_invalid = self.rounds.saturating_mul(10).max(1);
+        let max_attempts = self.rounds.saturating_mul(10).max(1);
         while report.runs < self.rounds {
-            if report.discarded >= max_invalid && report.runs == 0 {
-                warn!("validation: no valid execution after {} attempts", report.discarded);
+            let attempts = report.runs + report.ignored_passing + report.discarded;
+            if attempts >= max_attempts {
+                warn!(
+                    "validation: only {} of {} runs after {} attempts",
+                    report.runs, self.rounds, attempts
+                );
                 break;
             }
             flags.set_by_opt(&flag_seed(), Value::U64(prng::next()));
             let _ = handlers::validate::cli_take_hits();
             let _ = handlers::validate::cli_take_last();
             let mut exec = Exec::new(&with_oc, &self.trace_temp, &flags, &self.log_file);
-            match exec.run()? {
+            let outcome = match exec.run() {
+                Ok(outcome) => outcome,
+                Err(Error::Interrupted) => {
+                    report.interrupted = true;
+                    break;
+                }
+                Err(e) => return Err(e),
+            };
+            match outcome {
+                Some(outcome) if failing_only && outcome.is_success() => {
+                    bar.tick_invalid();
+                    report.ignored_passing += 1;
+                }
                 Some(outcome) => {
                     bar.tick_valid();
                     report.runs += 1;

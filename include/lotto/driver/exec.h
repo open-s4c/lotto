@@ -21,6 +21,12 @@ void execute_set_command_prefix(exec_command_prefix_f *prefix);
 void execute_set_replay_args_resolver(exec_replay_args_resolver_f *resolver);
 /** Set or clear stdin-detach hook used by `execute()`. */
 void execute_set_stdin_devnull(exec_stdin_devnull_f *hook);
+/**
+ * Keep the caller's SIGINT disposition while `execute()` supervises the
+ * child, instead of installing the default handler that kills the process
+ * group and exits the driver. The child still gets default SIGINT handling.
+ */
+void execute_set_keep_sigint(bool keep);
 /** Resolve replay args through the currently registered replay hook. */
 void execute_resolve_replay_args(args_t *args, const flags_t *flags);
 /** Spawn and supervise a command according to current driver settings. */

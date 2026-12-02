@@ -29,6 +29,12 @@ pub struct ValidationReport {
     pub runs: u64,
     pub fails: u64,
     pub discarded: u64,
+    /// Only failing runs were collected (the analysis was interrupted).
+    pub failing_only: bool,
+    /// Passing runs skipped because of `failing_only`.
+    pub ignored_passing: u64,
+    /// Validation was stopped by the user before `rounds` runs.
+    pub interrupted: bool,
     endpoints: Vec<Event>,
     /// Per endpoint: rendered value -> number of runs, in first-seen order.
     values: Vec<Vec<(String, u64)>>,
@@ -47,6 +53,9 @@ impl ValidationReport {
             runs: 0,
             fails: 0,
             discarded: 0,
+            failing_only: false,
+            ignored_passing: 0,
+            interrupted: false,
             endpoints,
             values,
             clks: Vec::new(),
@@ -156,13 +165,33 @@ impl ValidationReport {
     }
 
     pub fn print(&self, constraints: &ConstraintSet, verbose: bool) {
-        eprintln!(
-            "Validation: {} runs ({} failed, {} passed, {} discarded)",
-            self.runs,
-            self.fails,
-            self.runs - self.fails,
-            self.discarded
-        );
+        if self.failing_only {
+            eprintln!("Analysis interrupted: the OCs may be incomplete.");
+            eprintln!(
+                "Validation: {} failing runs ({} passing runs ignored, {} discarded){}",
+                self.runs,
+                self.ignored_passing,
+                self.discarded,
+                if self.interrupted {
+                    ", stopped by user"
+                } else {
+                    ""
+                }
+            );
+        } else {
+            eprintln!(
+                "Validation: {} runs ({} failed, {} passed, {} discarded){}",
+                self.runs,
+                self.fails,
+                self.runs - self.fails,
+                self.discarded,
+                if self.interrupted {
+                    ", stopped by user"
+                } else {
+                    ""
+                }
+            );
+        }
         if !self.failure_sites.is_empty() {
             let mut sites = self.failure_sites.clone();
             sites.sort_by(|a, b| b.1.cmp(&a.1));
@@ -174,6 +203,10 @@ impl ValidationReport {
             eprintln!("Failure site: {}", sites.join(", "));
         }
         eprintln!();
+        if self.endpoints.is_empty() {
+            eprintln!("No OCs to show.");
+            return;
+        }
 
         let n = self.endpoints.len();
         let runs = self.clks.len() as u64;

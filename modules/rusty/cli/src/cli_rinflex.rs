@@ -11,6 +11,7 @@ use rinflex::error::Error;
 use rinflex::handlers::flags::*;
 use rinflex::stats::STATS;
 use rinflex::*;
+use rinflex::interrupt;
 
 #[lotto::subcmd(
     name="rinflex",
@@ -62,7 +63,17 @@ fn main1(_args: &mut Args, flags: &mut Flags) -> Result<(), rinflex::error::Erro
         flags.get_sval(&flag_memmgr_user()),
     );
 
+    // Ctrl-C ends the analysis early and continues with the OCs found
+    // so far; see rinflex::interrupt.
+    interrupt::install();
+    interrupt::arm();
+    let mut interrupted = false;
+
     loop {
+        if interrupt::requested() {
+            interrupted = true;
+            break;
+        }
         eprintln!(
             "Currently there are {} constraints",
             rinflex.constraints.len()
@@ -81,6 +92,11 @@ fn main1(_args: &mut Args, flags: &mut Flags) -> Result<(), rinflex::error::Erro
             Ok(None) => {
                 break;
             }
+            // An execution killed by Ctrl-C may surface as any error.
+            Err(_) if interrupt::requested() => {
+                interrupted = true;
+                break;
+            }
             Err(Error::ExecutionNotFound { .. }) => {
                 eprintln!("Cannot find an execution that satisfied the given constraints. This is likely due to circular constraints or control dependence.");
                 break;
@@ -90,15 +106,28 @@ fn main1(_args: &mut Args, flags: &mut Flags) -> Result<(), rinflex::error::Erro
 
         let replay_goal = pair.clk;
         rinflex.push_real_constraint(pair);
-        rinflex.reset_input(replay_goal)?;
+        match rinflex.reset_input(replay_goal) {
+            Ok(()) => {}
+            Err(_) if interrupt::requested() => {
+                interrupted = true;
+                break;
+            }
+            Err(e) => return Err(e),
+        }
     }
 
-    eprintln!("Pruning useless ordering constraints");
-    rinflex.prune()?;
-
-    eprintln!(
-        "\nThe current constraint set is sufficient to reproduce the bug, stopping"
-    );
+    if interrupted {
+        // Pruning checks that every run still fails without an OC. An
+        // incomplete set does not force the failure, so pruning would
+        // only spend time and remove nothing.
+        eprintln!("\nAnalysis interrupted; skipping pruning. The OCs below may be incomplete.");
+    } else {
+        eprintln!("Pruning useless ordering constraints");
+        rinflex.prune()?;
+        eprintln!(
+            "\nThe current constraint set is sufficient to reproduce the bug, stopping"
+        );
+    }
     let mut num_ocs = 0;
     let mut num_virt_ocs = 0;
     eprintln!("");
@@ -115,8 +144,12 @@ fn main1(_args: &mut Args, flags: &mut Flags) -> Result<(), rinflex::error::Erro
     }
 
     eprintln!("");
-    eprintln!("Validating the final constraint set ({} rounds)", rinflex.rounds);
-    let report = rinflex.validate()?;
+    eprintln!(
+        "Validating the final constraint set ({} {}runs)",
+        rinflex.rounds,
+        if interrupted { "failing " } else { "" }
+    );
+    let report = rinflex.validate(interrupted)?;
     eprintln!("");
     report.print(&rinflex.constraints, verbose > 0);
 

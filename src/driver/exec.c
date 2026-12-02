@@ -26,6 +26,7 @@ static int p_err[2];
 static exec_command_prefix_f *_exec_command_prefix;
 static exec_replay_args_resolver_f *_exec_replay_args_resolver;
 static exec_stdin_devnull_f *_exec_stdin_devnull;
+static bool _exec_keep_sigint;
 static bool _tty_state_saved;
 static struct termios _tty_state;
 
@@ -325,10 +326,13 @@ execute(const args_t *args, const flags_t *flags, bool config)
     get_exec_info()->args = original_args;
 
     struct sigaction int_action, int_old;
-    sys_memset(&int_action, 0, sizeof(struct sigaction));
-    int_action.sa_flags     = SA_SIGINFO;
-    int_action.sa_sigaction = _handle_sigint;
-    sys_sigaction(SIGINT, &int_action, &int_old);
+    const bool own_sigint = !_exec_keep_sigint;
+    if (own_sigint) {
+        sys_memset(&int_action, 0, sizeof(struct sigaction));
+        int_action.sa_flags     = SA_SIGINFO;
+        int_action.sa_sigaction = _handle_sigint;
+        sys_sigaction(SIGINT, &int_action, &int_old);
+    }
 
     struct sigaction term_action, term_old;
     sys_memset(&term_action, 0, sizeof(struct sigaction));
@@ -393,7 +397,9 @@ fini:
     }
     sys_posix_spawn_file_actions_destroy(&action);
 
-    sys_sigaction(SIGINT, &int_old, NULL);
+    if (own_sigint) {
+        sys_sigaction(SIGINT, &int_old, NULL);
+    }
     sys_sigaction(SIGTERM, &term_old, NULL);
 
     if (replay_ptr) {
@@ -422,6 +428,12 @@ void
 execute_set_command_prefix(exec_command_prefix_f *prefix)
 {
     _exec_command_prefix = prefix;
+}
+
+void
+execute_set_keep_sigint(bool keep)
+{
+    _exec_keep_sigint = keep;
 }
 
 void

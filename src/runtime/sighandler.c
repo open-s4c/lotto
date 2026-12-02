@@ -1,6 +1,8 @@
 #include "lotto/base/reason.h"
 #ifndef DISABLE_EXECINFO
     #include <execinfo.h>
+    #include <stdint.h>
+    #include <unwind.h>
 #endif
 #include <signal.h>
 #include <stdbool.h>
@@ -35,19 +37,47 @@ REAL_DECL(void, __assert_fail, const char *assertion, const char *file,
           line_int line, const char *function);
 
 #define BACKTRACE_DEPTH 50
+
+#if !defined(QLOTTO_ENABLED) && !defined(DISABLE_EXECINFO)
+// Signal handlers below print a backtrace.  glibc's backtrace() dlopens
+// libgcc_s (and mallocs) on first use, which deadlocks when the fault hit
+// malloc/free with the arena lock held (e.g. a double free in the SUT), and
+// warming it up at init perturbs Dice/Lotto initialization or the recorded
+// execution.  The runtime links libgcc_s directly, so unwind with it here:
+// no lazy loading, no allocation.
+struct _bt_state {
+    void **array;
+    int size;
+    int max;
+};
+
+static _Unwind_Reason_Code
+_bt_collect(struct _Unwind_Context *ctx, void *arg)
+{
+    struct _bt_state *st = (struct _bt_state *)arg;
+    uintptr_t ip         = _Unwind_GetIP(ctx);
+    if (ip == 0)
+        return _URC_END_OF_STACK;
+    if (st->size >= st->max)
+        return _URC_END_OF_STACK;
+    st->array[st->size++] = (void *)ip;
+    return _URC_NO_REASON;
+}
+#endif
+
 static void
 _backtrace_print()
 {
 #if !defined(QLOTTO_ENABLED)
     #ifndef DISABLE_EXECINFO
     void *array[BACKTRACE_DEPTH];
-    int size;
+    struct _bt_state st = {.array = array, .size = 0, .max = BACKTRACE_DEPTH};
 
     // get void*'s for all entries on the stack
-    size = backtrace(array, BACKTRACE_DEPTH);
+    _Unwind_Backtrace(_bt_collect, &st);
 
     // print out all the frames to stderr
-    backtrace_symbols_fd(array, size, logger_fd());
+    backtrace_symbols_fd(array, st.size, logger_fd());
     #endif
 #endif
 }

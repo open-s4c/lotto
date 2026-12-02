@@ -96,3 +96,65 @@ fn output_to_string(output: Output) -> Result<String, Error> {
         Err(Error::SubprocessFailure(res.to_string()))
     }
 }
+
+/// Strip directories from absolute paths in `text`, keeping only file
+/// names, to keep reports short and independent of the host layout.
+///
+/// A path is a run of non-whitespace starting with `/` at the beginning
+/// of a word or right after one of `:[(=,`. Other slashes (e.g. `3/5`)
+/// are left alone.
+pub fn strip_path_dirs(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev: Option<char> = None;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let at_path_start = c == '/'
+            && match prev {
+                None => true,
+                Some(p) => p.is_whitespace() || ":[(=,".contains(p),
+            };
+        if !at_path_start {
+            out.push(c);
+            prev = Some(c);
+            continue;
+        }
+        // Path ends at whitespace or a closing delimiter.
+        let mut end = text.len();
+        let mut last_slash = i;
+        while let Some(&(j, d)) = chars.peek() {
+            if d.is_whitespace() || ",])".contains(d) {
+                end = j;
+                break;
+            }
+            if d == '/' {
+                last_slash = j;
+            }
+            chars.next();
+        }
+        out.push_str(&text[last_slash + 1..end]);
+        prev = text[..end].chars().next_back();
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_path_dirs;
+
+    #[test]
+    fn strips_directories() {
+        assert_eq!(
+            strip_path_dirs("pc: /home/u/bin/prog:0x0000000000001234, cat: X"),
+            "pc: prog:0x0000000000001234, cat: X"
+        );
+        assert_eq!(
+            strip_path_dirs("main\n/home/u/src/a.c:12 (discriminator 1)\n"),
+            "main\na.c:12 (discriminator 1)\n"
+        );
+        assert_eq!(
+            strip_path_dirs("[id:1, type:MA_READ, pc:/x/y/prog:0x10]"),
+            "[id:1, type:MA_READ, pc:prog:0x10]"
+        );
+        assert_eq!(strip_path_dirs("seen 3/5 a/b"), "seen 3/5 a/b");
+    }
+}

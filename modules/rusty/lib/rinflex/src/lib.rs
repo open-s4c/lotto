@@ -78,7 +78,7 @@ impl std::fmt::Display for Transition {
             r"[id:{}, type:{}, pc:{}]",
             self.id,
             self.event_name(),
-            self.pc
+            report::strip_path_dirs(&self.pc.to_string())
         )
     }
 }
@@ -394,7 +394,7 @@ impl Event {
                 result.push_str(&format!("--> [{}] Called by {}\n", i + 1, frame));
             }
         }
-        Ok(result)
+        Ok(report::strip_path_dirs(&result))
     }
 }
 

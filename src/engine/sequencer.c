@@ -155,6 +155,13 @@ sequencer_capture(const capture_point *cp)
         case REPLAY_LOAD:
             ASSERT(next == ANY_TASK || next == ry.id || cp->blocking);
             next = ry.id;
+            /* Re-record every replayed scheduling decision.  The original
+             * record may have resolved an ANY_TASK decision (e.g. who runs
+             * after a blocking call); replaying turns it into next == ry.id,
+             * so sequencer_resume would see no deviation and drop it.  The
+             * output trace would then lose the record, and replaying *that*
+             * trace races again -- a replay mismatch in derived traces. */
+            e.should_record = true;
             break;
         case REPLAY_FORCE:
             next = ry.id;

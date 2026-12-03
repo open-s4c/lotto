@@ -88,6 +88,15 @@ _released(task_id id, uintptr_t addr)
     return true;
 }
 
+// Tasks already explored by the current _check_deadlock() call.  Whether the
+// starting task is reachable from a task does not depend on the path taken to
+// it (every edge removed below is restored before returning), so each task
+// needs to be expanded at most once.  Without this, the search enumerates all
+// simple paths of the wait-for graph, which is exponential when many tasks
+// contend for the same resources (e.g. twostage_100).
+static tidbag_t _visited;
+static bool _visited_ready;
+
 // call with cycle == NO_TASK
 static bool
 _check_deadlock_iter(task_id tid, uint64_t key, task_id cycle)
@@ -124,6 +133,15 @@ _check_deadlock_iter(task_id tid, uint64_t key, task_id cycle)
         if (cur == tid)
             continue;
 
+        /* explore every other task once; the start task must stay reachable
+         * so that closing the cycle is detected */
+        task_id start = cycle == NO_TASK ? tid : cycle;
+        if (cur != start) {
+            if (tidbag_has(&_visited, cur))
+                continue;
+            tidbag_insert(&_visited, cur);
+        }
+
         /* find other resource where task is in */
         struct rsrc *it = _rsrc_iterate(&_state.resources);
         while (it) {
@@ -155,6 +173,11 @@ _check_deadlock_iter(task_id tid, uint64_t key, task_id cycle)
 static bool
 _check_deadlock(task_id tid, uint64_t key)
 {
+    if (!_visited_ready) {
+        tidbag_init(&_visited);
+        _visited_ready = true;
+    }
+    tidbag_clear(&_visited);
     return _check_deadlock_iter(tid, key, NO_TASK);
 }
 

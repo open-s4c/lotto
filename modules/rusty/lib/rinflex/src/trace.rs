@@ -102,6 +102,48 @@ pub fn get_event_at_clk(flags: &Flags, file: &Path, clk: Clock) -> Result<Event,
     }
 }
 
+/// The nearest event of `task` at or around `clk` that is not a function
+/// entry/exit: the last one at or before `clk` if `forward` is false, the
+/// first one at or after `clk` otherwise.  Returns `None` if there is none.
+///
+/// Note, this will modify the global states.
+pub fn get_effective_event_near(
+    flags: &Flags,
+    file: &Path,
+    clk: Clock,
+    task: TaskId,
+    forward: bool,
+) -> Option<Event> {
+    use lotto::cli::flags::*;
+
+    let tempdir = flags.get_path_buf(&FLAG_TEMPORARY_DIRECTORY);
+    let full_trace_path = tempdir.join("full_trace_for_finding_event");
+    let goal = if forward { get_last_clk(file) } else { clk };
+    expand(flags, file, &full_trace_path, Some(goal));
+
+    let mut rec = Trace::load_file(&full_trace_path);
+    let mut found: Option<Event> = None;
+    while let Some(r) = rec.next_any() {
+        if r.clk > goal || (!forward && r.clk > clk) {
+            break;
+        }
+        if TaskId::new(r.id) == task && (!forward || r.clk >= clk) {
+            r.unmarshal();
+            if let Some(mut e) = handlers::event::get_event(task) {
+                if !e.t.is_stacktrace() {
+                    e.clk = r.clk;
+                    found = Some(e);
+                    if forward {
+                        break;
+                    }
+                }
+            }
+        }
+        rec.advance();
+    }
+    found
+}
+
 /// Get the id field of the last record.
 pub fn get_last_tid(input: &Path) -> Option<TaskId> {
     let mut rec = Trace::load_file(input);

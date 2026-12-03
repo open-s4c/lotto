@@ -154,6 +154,7 @@ impl Inflex {
         let mut last_iip = 0;
         let mut confidence = 0;
         let mut samples = search::Samples::default();
+        let mut witness_clk: Option<Clock> = None;
 
         if self.report_progress {
             info!("inverse inflex input = {}", self.input.display());
@@ -173,9 +174,15 @@ impl Inflex {
                         Exec::new(&self.input, &self.temp_output, &flags, &self.log_file);
                     match exec.run()? {
                         Some(outcome) => {
-                            if outcome.is_fail() {
+                            // Keep the witness with the highest replay goal: a
+                            // later probe at a lower clock follows the input for
+                            // a shorter prefix, so callers that continue from the
+                            // counterexample past the found point would run off
+                            // its end.
+                            if outcome.is_fail() && witness_clk.map_or(true, |w| clk >= w) {
                                 if let Some(path) = &self.counterexample {
                                     std::fs::copy(&self.temp_output, path)?;
+                                    witness_clk = Some(clk);
                                 }
                             }
                             Ok::<_, Error>(Some(outcome.is_success()))
@@ -242,6 +249,7 @@ impl Inflex {
         let mut last_ip = 0;
         let mut confidence = 0;
         let mut samples = search::Samples::default();
+        let mut witness_clk: Option<Clock> = None;
 
         if self.report_progress {
             info!("inflex input = {}", self.input.display());
@@ -261,9 +269,15 @@ impl Inflex {
                         Exec::new(&self.input, &self.temp_output, &flags, &self.log_file);
                     match exec.run()? {
                         Some(outcome) => {
-                            if outcome.is_success() {
+                            // Keep the witness with the highest replay goal: a
+                            // later probe at a lower clock follows the input for
+                            // a shorter prefix, so callers that continue from the
+                            // counterexample past the found point would run off
+                            // its end.
+                            if outcome.is_success() && witness_clk.map_or(true, |w| clk >= w) {
                                 if let Some(path) = &self.counterexample {
                                     std::fs::copy(&self.temp_output, path)?;
+                                    witness_clk = Some(clk);
                                 }
                             }
                             Ok::<_, Error>(Some(outcome.is_fail()))

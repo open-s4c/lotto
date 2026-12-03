@@ -69,6 +69,15 @@ impl Transition {
     pub fn is_after(&self) -> bool {
         self.after
     }
+
+    /// Function entry/exit, published only to maintain stacktraces.
+    /// They touch no shared state, so they are never OC endpoints.
+    pub fn is_stacktrace(&self) -> bool {
+        matches!(
+            self.type_id.to_raw_value(),
+            raw::EVENT_STACKTRACE_ENTER | raw::EVENT_STACKTRACE_EXIT
+        )
+    }
 }
 
 impl std::fmt::Display for Transition {

@@ -343,7 +343,7 @@ impl RecInflex {
         if ip == 0 {
             return Ok(None);
         }
-        let (event, delta) = self.event_at_clock(&self.flags, &self.trace_fail, ip)?;
+        let (event, delta) = self.event_at_clock(&self.flags, &self.trace_fail, ip, false)?;
         let ip_fixed = ip.wrapping_add_signed(delta as i64).min(ip);
         info!("Source event is\n{}", event.display()?);
         Ok(Some((ip, ip_fixed, event)))
@@ -360,7 +360,7 @@ impl RecInflex {
         inflex.counterexample = Some(self.trace_fail_alt.clone());
         let iip = inflex.run_inverse_fast()?;
         info!("IIP is {}", iip);
-        let (event, delta) = self.event_at_clock(&self.flags, &self.trace_success, iip)?;
+        let (event, delta) = self.event_at_clock(&self.flags, &self.trace_success, iip, true)?;
         let iip_fixed = iip.wrapping_add_signed(delta as i64).min(iip);
         info!("Target event is\n{}", event.display()?);
         Ok(Some((iip, iip_fixed, event)))
@@ -611,14 +611,32 @@ impl RecInflex {
         }
     }
 
+    /// The event at `clock`, adjusted to an OC endpoint, and the clock
+    /// delta of that adjustment.  `forward` is set for targets (IIP):
+    /// a function entry/exit, which touches no shared state, is replaced
+    /// by the task's next real event; for sources (IP) by its previous
+    /// one -- the order on the entry/exit only implies these orders.
     fn event_at_clock(
         &self,
         flags: &Flags,
         trace: &Path,
         clock: Clock,
+        forward: bool,
     ) -> Result<(Event, i32), Error> {
         let _logger = self.set_logger();
         let event = trace::get_event_at_clk(flags, trace, clock)?;
+
+        if event.t.is_stacktrace() {
+            if let Some(e) = trace::get_effective_event_near(flags, trace, clock, event.t.id, forward) {
+                info!("{} at clock {} is a function entry/exit; using {} at clock {}",
+                      event.t, clock, e.t, e.clk);
+                let delta = e.clk as i64 - clock as i64;
+                return Ok((e, delta as i32));
+            }
+            warn!("{} at clock {} is a function entry/exit with no real event {} it",
+                  event.t, clock, if forward { "after" } else { "before" });
+            return Ok((event, 0));
+        }
 
         if event.t.is_after() {
             let before_event = trace::get_event_at_clk(flags, trace, clock - 1)?;

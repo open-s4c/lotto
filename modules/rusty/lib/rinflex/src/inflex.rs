@@ -113,7 +113,7 @@ impl Inflex {
     }
 
     pub fn set_logger(&self) -> [EnvScope; 2] {
-        let log_level = EnvScope::new("LOTTO_LOGGER_LEVEL", self.log_level.to_str());
+        let log_level = EnvScope::new("LOTTO_LOGGER_LEVEL", self.log_level.for_sut_log().to_str());
         let log_file = EnvScope::new("LOTTO_LOGGER_FILE", &self.log_file);
         [log_level, log_file]
     }
@@ -335,6 +335,17 @@ pub enum LogLevel {
 }
 
 impl LogLevel {
+    /// Level for the SUT's private log file.  That file is only read to
+    /// classify runtime errors (e.g. "Replay mismatch!") and is removed
+    /// afterwards, so it is never silenced: at "silent" the runtime does not
+    /// open it at all and every runtime error loses its explanation.
+    pub fn for_sut_log(self) -> LogLevel {
+        match self {
+            LogLevel::Silent => LogLevel::Error,
+            other => other,
+        }
+    }
+
     pub fn to_str(&self) -> &'static str {
         use LogLevel::*;
         match self {

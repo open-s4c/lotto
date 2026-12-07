@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <unistd.h>
 
 #include "uafcheck.h"
@@ -10,7 +11,11 @@
 #include <vsync/spinlock/caslock.h>
 
 static caslock_t _lock;
-static pid_t _owner;
+/* Per thread: "nested" means this thread re-entered the memory manager while
+ * holding _lock (e.g. an allocation inside uafc).  A process-global flag made
+ * other threads take the unlocked raw path, freeing uafc interior pointers
+ * with the real free(). */
+static __thread bool _owner;
 static uafc_t *_uc;
 
 #define FORWARD(F, ...) uafc_##F(_uc, __VA_ARGS__)
@@ -31,14 +36,14 @@ static bool
 _uaf_lock(void)
 {
     caslock_acquire(&_lock);
-    _owner = 1;
+    _owner = true;
     return true;
 }
 
 static void
 _uaf_unlock(void)
 {
-    _owner = 0;
+    _owner = false;
     caslock_release(&_lock);
 }
 

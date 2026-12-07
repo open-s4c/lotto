@@ -40,3 +40,16 @@ add_test(
         ${PROJECT_SOURCE_DIR}/deps/dice/scripts/dice -preload
         $<TARGET_FILE:autocept_testing>:$<TARGET_FILE:autocept_checker>
         $<TARGET_FILE:autocept_baseline_test>)
+
+# Exercise the actual capture-to-ingress adapter without the scheduler.
+add_library(autocept_ingress_checker SHARED ingress_checker.c ../src/subscribers.c)
+target_compile_definitions(autocept_ingress_checker PRIVATE DICE_MULTIFILE_MODULE DICE_MODULE_SLOT=6 LOGGER_PREFIX="test")
+target_link_libraries(autocept_ingress_checker PRIVATE lotto.h dice dice.h dice-self)
+add_dependencies(autocept_baseline_test autocept_ingress_checker)
+add_test(
+    NAME autocept-ingress-test
+    COMMAND env DICE_SOURCE=${PROJECT_SOURCE_DIR}/deps/dice
+        DICE_BUILD=${PROJECT_BINARY_DIR}/deps/dice
+        ${PROJECT_SOURCE_DIR}/deps/dice/scripts/dice -preload
+        $<TARGET_FILE:autocept_testing>:$<TARGET_FILE:autocept_ingress_checker>
+        $<TARGET_FILE:autocept_baseline_test>)

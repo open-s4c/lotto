@@ -21,6 +21,7 @@ PS_SUBSCRIBE(CAPTURE_BEFORE, EVENT_AUTOCEPT_CALL, {
                           .blocking = true,
                           .payload  = ev,
                           .func     = ev->name,
+                          .pc       = ev->retpc,
     };
 
     saved->event = *ev;
@@ -38,11 +39,13 @@ PS_SUBSCRIBE(CAPTURE_AFTER, EVENT_AUTOCEPT_CALL, {
                           .blocking = true,
                           .payload  = ev,
                           .func     = ev->name,
+                          .pc       = ev->retpc,
     };
 
     *ev     = saved->event;
     ev->ret = ret;
     cp.func = ev->name;
+    cp.pc   = ev->retpc;
     PS_PUBLISH(CHAIN_INGRESS_AFTER, EVENT_AUTOCEPT_CALL, &cp, md);
     return PS_OK;
 })

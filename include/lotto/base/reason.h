@@ -62,7 +62,8 @@ typedef enum reason { FOR_EACH_REASON REASON_END_ } reason_t;
 
 #define IS_REASON_RECORD_FINAL(r)                                              \
     ((r) == REASON_SUCCESS || (r) == REASON_ASSERT_FAIL ||                     \
-     (r) == REASON_SHUTDOWN || (r) == REASON_ABORT)
+     (r) == REASON_SHUTDOWN || (r) == REASON_ABORT ||                          \
+     (r) == REASON_RSRC_DEADLOCK)
 
 const char *reason_str(reason_t r);
 
